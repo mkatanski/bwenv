@@ -1,6 +1,26 @@
 {
   "name": "bwenv",
   "version": "0.1.0",
+  "description": "Local secret files (.env and friends) rebuilt on demand from a private Bitwarden vault, with a Claude Code guard that keeps agents out of them.",
+  "license": "MIT",
+  "author": "Michał Katański",
+  "homepage": "https://github.com/mkatanski/bwenv#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mkatanski/bwenv.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mkatanski/bwenv/issues"
+  },
+  "keywords": [
+    "bitwarden",
+    "dotenv",
+    "secrets",
+    "env",
+    "cli",
+    "bun",
+    "claude-code"
+  ],
   "private": true,
   "type": "module",
   "bin": {
