@@ -1,115 +1,151 @@
-# bwenv
+<p align="center">
+  <img src=".github/assets/header.png" alt="bwenv: local secret files, rebuilt from your vault" width="100%">
+</p>
 
-Local secret files (`.env`, `.dev.vars`, `~/.something-keys`), rebuilt on demand from a private
-Bitwarden vault.
+<p align="center">
+  <b>Your <code>.env</code> files, rebuilt on demand from your own Bitwarden vault.</b><br>
+  Lose the laptop, keep the secrets. And keep coding agents out of them.
+</p>
 
-Each project commits a `bwenv.json` saying which variables it needs, which file each one goes in and
-how to make one. The vault holds the values. The files on disk are a copy: lose them, and
-`bwenv sync` writes them back.
+<p align="center">
+  <a href="https://github.com/mkatanski/bwenv/actions/workflows/ci.yml"><img src="https://github.com/mkatanski/bwenv/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4ade80?style=flat-square&labelColor=10161d" alt="License: MIT"></a>
+  <a href="https://bun.sh"><img src="https://img.shields.io/badge/runtime-Bun-e6edf3?style=flat-square&logo=bun&logoColor=white&labelColor=10161d" alt="Runtime: Bun"></a>
+  <a href="https://bitwarden.com/help/cli/"><img src="https://img.shields.io/badge/vault-Bitwarden-175ddc?style=flat-square&logo=bitwarden&logoColor=white&labelColor=10161d" alt="Vault: Bitwarden"></a>
+  <a href="docs/agent-guard.md"><img src="https://img.shields.io/badge/guard-Claude%20Code-d97757?style=flat-square&logo=claude&logoColor=white&labelColor=10161d" alt="Guard: Claude Code"></a>
+</p>
 
-Design and reasoning: `docs/designs/2026-11-02-bwenv.md`.
+<p align="center">
+  <a href="#why">Why</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#commands">Commands</a> ·
+  <a href="#keeping-agents-out">Agents</a> ·
+  <a href="#documentation">Docs</a>
+</p>
+
+<p align="center">
+  <img src=".github/assets/demo.gif" alt="A terminal: bwenv list shows every secret missing in a fresh clone, bwenv sync writes them back from the vault, a value edited by hand is reported as a conflict and left alone" width="100%">
+</p>
+
+## Why
+
+Local secrets live in files nobody backs up: `.env`, `.dev.vars`, `~/.something-keys`. A new
+laptop, a fresh clone or one careless `rm` later, you are back in five dashboards, regenerating
+keys.
+
+bwenv splits the problem in two:
+
+- **The project commits a `bwenv.json`** saying which variables it needs, which file each one goes
+  in and how to get a new one. Never a value.
+- **Your Bitwarden vault holds the values**, one item per variable.
+
+The files on disk become a copy. Lose them, and `bwenv sync` writes them back.
+
+## How it works
+
+<p align="center">
+  <img src=".github/assets/how-it-works.png" alt="Diagram. Restore: bwenv.json says what and where, the Bitwarden vault holds the values, bwenv sync writes .env, .dev.vars and ~/.my-app-keys, and a state file of hashes turns a hand edit into a conflict instead of an overwrite. Guard: an agent's tool call goes through the PreToolUse hook, which asks is-secret and blocks it." width="100%">
+</p>
+
+## Features
+
+- **No command ever prints a value.** A value is typed into a hidden prompt or piped on stdin
+  (`pbpaste | bwenv add X`), never passed as an argument, so it never lands in shell history.
+- **Your edits are safe.** A value changed by hand is a conflict and is left alone, until you keep
+  it (`bwenv update NAME --from-file`) or take the vault's (`--force`).
+- **Nothing gets committed by accident.** bwenv refuses to write a project file that the
+  repository's own `.gitignore` does not ignore.
+- **Per-environment values.** Mark a variable `perEnvironment` and pick one with `--env`.
+- **Shared files in your home directory**, like `~/.my-app-keys`, used by every checkout.
+- **Whole files**, such as a list with one entry per line, kept byte for byte in a Secure Note.
+- **History for free.** `update` keeps the old value in the item's password history, and `rm`
+  sends items to the Bitwarden trash for 30 days.
+- **A guard for coding agents.** Vault commands refuse to run for Claude Code, and a hook stops it
+  from reading or editing a secret file.
 
 ## Install
 
-Requires [Bun](https://bun.sh) and the Bitwarden CLI (`bw`), logged in (`bw login`).
+You need [Bun](https://bun.sh) and the [Bitwarden CLI](https://bitwarden.com/help/cli/) (`bw`),
+logged in once with `bw login`.
 
 ```bash
-git clone git@github.com:mkatanski/bwenv.git ~/projects/mkatanski/bwenv
-cd ~/projects/mkatanski/bwenv && bun install && bun link
+git clone https://github.com/mkatanski/bwenv.git
+cd bwenv && bun install && bun link
 bwenv help
 ```
 
-`bun link` puts `bwenv` in `~/.bun/bin`, pointing at this checkout, so an edit here takes effect at
-once.
+`bun link` puts `bwenv` in `~/.bun/bin`, pointing at this checkout, so a `git pull` updates it.
 
-## `bwenv.json`
+## Quick start
 
-```json
-{
-  "project": "my-app",
-  "defaultEnvironment": "local",
-  "variables": {
-    "API_KEY": {
-      "file": "~/.my-app-keys",
-      "how": "the provider's dashboard → Settings → API Keys → Create Key"
-    },
-    "AUDIENCE_ID": {
-      "file": ".dev.vars",
-      "perEnvironment": true,
-      "how": "the provider's dashboard → Audiences"
-    }
-  }
-}
-```
-
-- `file`: `~/…` for a file in the home directory, shared by every checkout, or a path relative to
-  `bwenv.json`, which belongs to that checkout. Absolute paths, and paths that leave the project or
-  the home directory, are refused.
-- `perEnvironment`: the value differs between environments. `--env` picks the environment, and the
-  default is `defaultEnvironment` (`local` if unset).
-- `how`: shown whenever the value is missing.
-
-**A project file must be ignored by the repository's own `.gitignore`.** An ignore in
-`~/.gitignore_global` does not count, because another clone would not have it. bwenv refuses to
-write a file git would commit.
-
-## Whole files
-
-A variable can hold a whole text file instead of one `KEY=value` line, for a file that has to come
-back exactly as it was, such as a list with one entry per line:
+In a project's git repository:
 
 ```bash
-bwenv add TERMS --whole-file --file ~/.config/my-app/terms --from-file
+# 1. Name the project. Its vault items go in the folder bwenv/my-app.
+printf '{\n  "project": "my-app",\n  "variables": {}\n}\n' > bwenv.json
+
+# 2. The secret file must be git-ignored first, or bwenv refuses to write it.
+echo .env >> .gitignore
+
+# 3. Declare a variable and store its value: you type it into a hidden prompt.
+bwenv add STRIPE_KEY --file .env --how "Stripe dashboard → Developers → API keys"
+
+# 4. Commit the manifest. Never the file.
+git add bwenv.json .gitignore && git commit -m "chore: declare the project's secrets"
 ```
 
-- `bwenv.json` records it as `"wholeFile": true`. It must be the only variable in its file, and it
-  cannot be `perEnvironment`.
-- The vault keeps it in a **Secure Note** named like any item, `<project>/<NAME>`, so it is readable
-  and editable in the Bitwarden apps. A custom field `bwenv` holds the hint.
-- bwenv writes the file byte for byte. It refuses an empty file, a file that is not UTF-8 text, and
-  anything over 7000 bytes.
-- The value comes from `--from-file` or from stdin (`bwenv add TERMS --whole-file --file … < terms`),
-  never from a prompt.
-- A note keeps no earlier versions. So `update` stops when the note changed in Bitwarden since bwenv
-  last wrote the file on this machine, or when it never synced the file here: run `bwenv sync` first,
-  or `bwenv update NAME --force` to overwrite the note.
-- `rm` sends the note to the trash and deletes the file.
+On another machine, or in a fresh clone:
+
+```bash
+bwenv sync     # asks for the master password, writes every file
+bwenv list     # what is declared, set or missing, without a single value
+```
+
+The full `bwenv.json` format, per-environment values and whole files are in
+[docs/configuration.md](docs/configuration.md).
 
 ## Commands
 
-No command ever prints a value. A value is typed into a hidden prompt or piped on stdin
-(`pbpaste | bwenv add X`), never passed as an argument, so it never lands in shell history.
+```text
+bwenv sync [--env <name>] [--file <path>] [--force]
+bwenv add <NAME> [--file <path>] [--env <name>] [--from-file] [--how <text>] [--whole-file]
+bwenv update <NAME> [--env <name>] [--from-file] [--force]
+bwenv rm <NAME> [--env <name>] [--yes]
+bwenv list [--file <path>] [--vault]
+bwenv is-secret <path>
+bwenv hook claude
+bwenv help
+```
 
 | Command | What it does |
 |---|---|
-| `bwenv sync [--env e] [--file f] [--force]` | Writes the vault's values into the files. A value changed by hand is a **conflict** and is left alone: keep yours with `bwenv update NAME --from-file`, or take the vault's with `--force`. A value missing from the vault is reported, never deleted locally. |
-| `bwenv add NAME [--file f] [--env e] [--from-file] [--how text] [--whole-file]` | Creates the vault item and writes the file. A new name needs `--file` and is added to `bwenv.json`. `--from-file` sends the value already in the file. `--whole-file`: see [Whole files](#whole-files). |
-| `bwenv update NAME [--env e] [--from-file] [--force]` | Replaces the value. The old one stays in the item's password history. `--force` applies to whole files only. |
-| `bwenv rm NAME [--env e] [--yes]` | Deletes the item, or with `--env` that environment's item only, to the Bitwarden trash (30 days). Without `--env` it also removes the line and the `bwenv.json` entry. |
-| `bwenv list [--file f] [--vault]` | Declared variables per file, `set` or `missing`. Works with the vault locked. `--vault` adds `same`, `differs` or `not in vault`. |
-| `bwenv is-secret PATH` | Exit 0 if the path holds secrets, 1 if not. |
-| `bwenv hook claude` | Claude Code `PreToolUse` hook, see below. |
+| `sync` | Writes the vault's values into the files. A value changed by hand is a **conflict** and is left alone: keep yours with `bwenv update NAME --from-file`, or take the vault's with `--force`. A value missing from the vault is reported, never deleted locally. |
+| `add` | Creates the vault item and writes the file. A new name needs `--file` and is added to `bwenv.json`. `--from-file` sends the value already in the file. `--whole-file`: see [Whole files](docs/configuration.md#whole-files). |
+| `update` | Replaces the value. The old one stays in the item's password history. `--force` applies to whole files only. |
+| `rm` | Deletes the item, or with `--env` that environment's item only, to the Bitwarden trash (30 days). Without `--env` it also removes the line and the `bwenv.json` entry. |
+| `list` | Declared variables per file, `set` or `missing`. Works with the vault locked. `--vault` adds `same`, `differs` or `not in vault`. |
+| `is-secret` | Exit 0 if the path holds secrets, 1 if not. |
+| `hook` | `bwenv hook claude`: the Claude Code `PreToolUse` hook, see [Keeping agents out](#keeping-agents-out). |
 
 Exit codes: `0` done, `1` something needs your attention, `2` wrong usage.
 
-## The vault
+How the vault is laid out, how bwenv unlocks it and what it remembers between runs:
+[docs/vault.md](docs/vault.md).
 
-- Folder `bwenv/<project>`.
-- One Login item per variable: `<project>/<NAME>`, or `<project>/<env>/<NAME>` for a
-  `perEnvironment` variable. The username is the variable name and the password is the value.
-- bwenv runs `bw sync` before reading.
-- When `BW_SESSION` is not set, bwenv asks for the master password itself and keeps the session only
-  for that run. To be asked once per shell instead, run `export BW_SESSION=$(bw unlock --raw)`.
+## Keeping agents out
 
-State (`~/.local/state/bwenv/state.json`) records a hash of each value bwenv wrote, never the value,
-plus the environment each file holds.
+Coding agents read files and run shell commands, and a `.env` is one `cat` away. bwenv draws two
+lines:
 
-## Agents never touch the vault
+- **Agents never touch the vault.** When `CLAUDECODE=1` is set, `sync`, `add`, `update`, `rm` and
+  `list --vault` refuse before calling `bw`, and print the command for you to run.
+- **Agents never read a secret file.** `bwenv hook claude` is a Claude Code `PreToolUse` hook that
+  blocks reading or editing a secret file, any shell command that reads one, a recursive search
+  over a directory that holds one, and any call to `bw`.
 
-When `CLAUDECODE=1` is set, `sync`, `add`, `update`, `rm` and `list --vault` refuse before calling
-`bw` and print the command for the owner to run. `list`, `is-secret` and `hook` still work.
-
-Hook it into Claude Code, in `~/.claude/settings.json`:
+Add it to `~/.claude/settings.json`:
 
 ```json
 {
@@ -124,43 +160,27 @@ Hook it into Claude Code, in `~/.claude/settings.json`:
 }
 ```
 
-The hook blocks reading or editing a secret file, along with any shell command that reads one
-(`cat`, `grep`, `cp`, redirections and the like), a recursive `grep` (or `rg --hidden`/`-u`) over a
-directory that holds one (use `git grep`, which skips ignored files), or calls `bw`. It lets through `.`/`source`,
-`bun --env-file`, `ls`, `test -f`, `git check-ignore` and `bwenv` itself.
+The hook is a guardrail against accidents, not a lock. What it blocks, what it lets through and
+what counts as a secret: [docs/agent-guard.md](docs/agent-guard.md).
 
-A path counts as secret if it is:
-- named `.env*` (except `.env.example`) or `.dev.vars*`;
-- declared in a `bwenv.json`;
-- or any file bwenv has ever written on this machine.
+## Documentation
 
-The hook is a guardrail against accidents, not a lock.
+- [Configuration](docs/configuration.md): `bwenv.json`, per-environment values, whole files.
+- [The vault](docs/vault.md): item layout, unlocking, the state file.
+- [The agent guard](docs/agent-guard.md): the `CLAUDECODE` refusal and the Claude Code hook.
+- [Designs](docs/designs/) and [plans](docs/plans/): why bwenv works the way it does.
 
-## Development
+## Contributing
 
-```bash
-bun run check   # typecheck, lint, format check, tests
-```
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the
+setup, the checks and the manual smoke test against a real vault. Coding agents start with
+[AGENTS.md](AGENTS.md).
 
-Tests run the real CLI against a fake `bw` (`test/fake-bw.ts`, selected with `BWENV_BW`). Three
-things only the real vault can prove: the `bw` response shapes, the unlock prompt, and password
-history on `update`. Check them by hand after changing `src/bitwarden.ts`:
+## Security
 
-```bash
-mkdir -p /tmp/bwenv-smoke && cd /tmp/bwenv-smoke && git init -q && printf '.env\n' > .gitignore
-printf '{\n  "project": "bwenv-smoke",\n  "variables": {}\n}\n' > bwenv.json
-bwenv add SMOKE_TOKEN --file .env       # unlock prompt if no BW_SESSION, then the value: first-value
-bwenv list --vault                      # SMOKE_TOKEN  set · same
-bwenv update SMOKE_TOKEN                # second-value
-bw get item bwenv-smoke/SMOKE_TOKEN | jq '[.passwordHistory[]?.password]'   # contains first-value once
-printf 'SMOKE_TOKEN=handedit\n' > .env && bwenv sync    # conflict, exit 1
-bwenv sync --force && bwenv list --vault                # same
-printf '# terms\n/\\bx\\b/i\nlast\n' > terms.txt && printf 'terms.txt\nmax.txt\nbig.txt\n' >> .gitignore
-bwenv add SMOKE_TERMS --whole-file --file terms.txt --from-file   # the note reads as plain text in the Bitwarden app
-rm terms.txt && bwenv sync && printf '# terms\n/\\bx\\b/i\nlast\n' | cmp - terms.txt   # back byte for byte
-head -c 7000 /dev/zero | tr '\0' a > max.txt && bwenv add SMOKE_MAX --whole-file --file max.txt --from-file   # accepted: the limit fits
-head -c 7001 /dev/zero | tr '\0' a > big.txt && bwenv add SMOKE_BIG --whole-file --file big.txt --from-file   # refused, exit 2, before bw runs
-bwenv rm SMOKE_TERMS && bwenv rm SMOKE_MAX
-bwenv rm SMOKE_TOKEN                    # confirm; the item goes to the trash
-bw delete folder "$(bw list folders --search bwenv/bwenv-smoke | jq -r '.[0].id')"; cd / && rm -rf /tmp/bwenv-smoke
-```
+Found a way bwenv could leak a value? Please report it privately, as
+[SECURITY.md](SECURITY.md) describes, not in a public issue.
+
+## License
+
+[MIT](LICENSE) © Michał Katański
