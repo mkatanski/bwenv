@@ -3,6 +3,7 @@ import { checkName, ENV_PATTERN, setKey } from './dotenv'
 import { BwenvError } from './errors'
 import { assertIgnoredIfInRepo, readText, writeSecretFile } from './files'
 import {
+  assertWholeFileRules,
   defaultEnvironment,
   itemName,
   loadManifest,
@@ -86,6 +87,7 @@ export function declaredTarget(
 ): Target {
   const name = singleName(args)
   const loaded = loadManifest(cwd)
+  assertWholeFileRules(loaded, home)
   const spec = loaded.manifest.variables[name]
   if (spec === undefined) {
     throw new BwenvError(

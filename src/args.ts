@@ -2,8 +2,8 @@ import { BwenvError } from './errors'
 
 export const USAGE = `Usage:
   bwenv sync [--env <name>] [--file <path>] [--force]
-  bwenv add <NAME> [--file <path>] [--env <name>] [--from-file] [--how <text>]
-  bwenv update <NAME> [--env <name>] [--from-file]
+  bwenv add <NAME> [--file <path>] [--env <name>] [--from-file] [--how <text>] [--whole-file]
+  bwenv update <NAME> [--env <name>] [--from-file] [--force]
   bwenv rm <NAME> [--env <name>] [--yes]
   bwenv list [--file <path>] [--vault]
   bwenv is-secret <path>
@@ -18,6 +18,7 @@ export interface Flags {
   fromFile: boolean
   vault: boolean
   yes: boolean
+  wholeFile?: boolean
 }
 
 export interface ParsedArgs {
@@ -27,7 +28,7 @@ export interface ParsedArgs {
 }
 
 type ValueFlag = 'env' | 'file' | 'how'
-type BooleanFlag = 'force' | 'fromFile' | 'vault' | 'yes'
+type BooleanFlag = 'force' | 'fromFile' | 'vault' | 'yes' | 'wholeFile'
 
 const VALUE_FLAGS = new Map<string, ValueFlag>([
   ['--env', 'env'],
@@ -40,12 +41,13 @@ const BOOLEAN_FLAGS = new Map<string, BooleanFlag>([
   ['--from-file', 'fromFile'],
   ['--vault', 'vault'],
   ['--yes', 'yes'],
+  ['--whole-file', 'wholeFile'],
 ])
 
 const ALLOWED = new Map<string, ReadonlySet<string>>([
   ['sync', new Set(['--env', '--file', '--force'])],
-  ['add', new Set(['--file', '--env', '--from-file', '--how'])],
-  ['update', new Set(['--env', '--from-file'])],
+  ['add', new Set(['--file', '--env', '--from-file', '--how', '--whole-file'])],
+  ['update', new Set(['--env', '--from-file', '--force'])],
   ['rm', new Set(['--env', '--yes'])],
   ['list', new Set(['--file', '--vault'])],
   ['is-secret', new Set()],

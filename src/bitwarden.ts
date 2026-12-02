@@ -10,9 +10,14 @@ interface Writer {
 export interface VaultItem {
   id: string
   name: string
+  kind: 'login' | 'note' | 'other'
   value: string | null
+  note: string | null
   raw: Record<string, unknown>
 }
+
+const LOGIN = 1
+const SECURE_NOTE = 2
 
 type Runner = (args: string[], input?: string) => Promise<unknown>
 
@@ -78,16 +83,25 @@ function listOf(data: unknown): Record<string, unknown>[] {
   return data.data.filter(isRecord)
 }
 
+function kindOf(type: unknown): VaultItem['kind'] {
+  if (type === LOGIN) return 'login'
+  if (type === SECURE_NOTE) return 'note'
+  return 'other'
+}
+
 function toVaultItem(raw: Record<string, unknown>): VaultItem {
-  const { id, name, login } = raw
+  const { id, name, login, notes, type } = raw
   if (typeof id !== 'string' || typeof name !== 'string') {
     throw new BwenvError(UNREADABLE)
   }
+  const kind = kindOf(type)
   const password = isRecord(login) ? login.password : null
   return {
     id,
     name,
+    kind,
     value: typeof password === 'string' ? password : null,
+    note: kind === 'note' && typeof notes === 'string' ? notes : null,
     raw,
   }
 }
@@ -161,7 +175,7 @@ export class Vault {
         organizationId: null,
         collectionIds: null,
         folderId,
-        type: 1,
+        type: LOGIN,
         name,
         notes,
         favorite: false,
@@ -180,6 +194,39 @@ export class Vault {
     await this.#run(
       ['edit', 'item', item.id],
       encode({ ...item.raw, login: { ...login, password: value } }),
+    )
+  }
+
+  async createNote(
+    folderId: string,
+    name: string,
+    text: string,
+    description: string,
+  ): Promise<void> {
+    await this.#run(
+      ['create', 'item'],
+      encode({
+        organizationId: null,
+        collectionIds: null,
+        folderId,
+        type: SECURE_NOTE,
+        name,
+        notes: text,
+        favorite: false,
+        fields: [{ name: 'bwenv', value: description, type: 0 }],
+        login: null,
+        secureNote: { type: 0 },
+        card: null,
+        identity: null,
+        reprompt: 0,
+      }),
+    )
+  }
+
+  async updateNote(item: VaultItem, text: string): Promise<void> {
+    await this.#run(
+      ['edit', 'item', item.id],
+      encode({ ...item.raw, notes: text }),
     )
   }
 

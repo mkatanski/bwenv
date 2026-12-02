@@ -11,6 +11,7 @@ import { join } from 'node:path'
 
 import { BwenvError } from '../src/errors'
 import {
+  assertWholeFileRules,
   defaultEnvironment,
   findManifest,
   folderName,
@@ -192,4 +193,80 @@ test('resolveFile keeps relative paths inside the project and ~ paths inside hom
   expect(resolveFile(loaded, '..dotted', '/home/me')).toBe(
     join(root, '..dotted'),
   )
+})
+
+function loadedWith(variables: Record<string, unknown>): {
+  loaded: ReturnType<typeof loadManifest>
+  home: string
+} {
+  const dir = tempDir()
+  const path = join(dir, 'bwenv.json')
+  return {
+    loaded: {
+      path,
+      dir,
+      manifest: parseManifest(
+        JSON.stringify({ project: 'p', variables }),
+        path,
+      ),
+    },
+    home: tempDir(),
+  }
+}
+
+test('parseManifest accepts wholeFile and refuses a non-boolean', () => {
+  const manifest = parseManifest(
+    JSON.stringify({
+      project: 'p',
+      variables: { T: { file: '~/.t', wholeFile: true } },
+    }),
+    '/p/bwenv.json',
+  )
+  expect(manifest.variables.T?.wholeFile).toBe(true)
+  const error = thrown(() =>
+    parseManifest(
+      JSON.stringify({
+        project: 'p',
+        variables: { T: { file: '~/.t', wholeFile: 'yes' } },
+      }),
+      '/p/bwenv.json',
+    ),
+  )
+  expect(error.message).toContain('variables.T.wholeFile')
+  expect(error.message).toContain('must be true or false.')
+})
+
+test('assertWholeFileRules refuses perEnvironment on a whole-file variable', () => {
+  const { loaded, home } = loadedWith({
+    T: { file: '~/.t', wholeFile: true, perEnvironment: true },
+  })
+  const error = thrown(() => {
+    assertWholeFileRules(loaded, home)
+  })
+  expect(error.exitCode).toBe(2)
+  expect(error.message).toContain(
+    'T holds a whole file, so it cannot be perEnvironment',
+  )
+})
+
+test("assertWholeFileRules refuses a second variable in a whole-file variable's file", () => {
+  const { loaded, home } = loadedWith({
+    T: { file: '.terms', wholeFile: true },
+    A: { file: './.terms' },
+  })
+  const error = thrown(() => {
+    assertWholeFileRules(loaded, home)
+  })
+  expect(error.exitCode).toBe(2)
+  expect(error.message).toContain('T holds .terms whole, but A uses it too')
+})
+
+test('assertWholeFileRules accepts a manifest without whole-file variables', () => {
+  const { loaded, home } = loadedWith({
+    A: { file: '.dev.vars' },
+    B: { file: '.dev.vars' },
+  })
+  expect(() => {
+    assertWholeFileRules(loaded, home)
+  }).not.toThrow()
 })

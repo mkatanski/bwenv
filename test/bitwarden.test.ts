@@ -9,6 +9,7 @@ import {
   rejectionOf,
   sandboxEnv,
   seedItems,
+  seedNotes,
   writeVault,
   type Sandbox,
 } from './helpers'
@@ -142,4 +143,56 @@ test('every call carries --nointeraction --response', async () => {
   for (const call of readVault(sandbox).calls) {
     expect(call.argv.slice(0, 2)).toEqual(['--nointeraction', '--response'])
   }
+})
+
+test("items reads a Secure Note's text as note, never as value", async () => {
+  const sandbox = makeSandbox(MANIFEST)
+  seedNotes(sandbox, 'p', { 'p/T': 'a\nb\n' })
+  seedItems(sandbox, 'p', { 'p/A': 'one' })
+  const vault = await open(sandbox)
+  const items = await vault.items((await vault.folderId('p', false)) ?? '')
+  expect(vault.findItem(items, 'p/T')).toMatchObject({
+    kind: 'note',
+    note: 'a\nb\n',
+    value: null,
+  })
+  expect(vault.findItem(items, 'p/A')).toMatchObject({
+    kind: 'login',
+    note: null,
+    value: 'one',
+  })
+})
+
+test('createNote stores the text in notes and the description in a bwenv field', async () => {
+  const sandbox = makeSandbox(MANIFEST)
+  const vault = await open(sandbox)
+  const folderId = (await vault.folderId('p', true)) ?? ''
+  await vault.createNote(folderId, 'p/T', 'line 1\nline 2\n', 'how\n\nManaged')
+  const stored = readVault(sandbox).items[0]
+  expect(stored).toMatchObject({
+    folderId,
+    name: 'p/T',
+    type: 2,
+    secureNote: { type: 0 },
+    login: null,
+    notes: 'line 1\nline 2\n',
+    fields: [{ name: 'bwenv', value: 'how\n\nManaged', type: 0 }],
+  })
+})
+
+test('updateNote replaces only the notes', async () => {
+  const sandbox = makeSandbox(MANIFEST)
+  const vault = await open(sandbox)
+  const folderId = (await vault.folderId('p', true)) ?? ''
+  await vault.createNote(folderId, 'p/T', 'old\n', 'Managed')
+  const item = vault.findItem(await vault.items(folderId), 'p/T')
+  if (!item) throw new Error('no item')
+  await vault.updateNote(item, 'new\n')
+  const updated = vault.findItem(await vault.items(folderId), 'p/T')
+  expect(updated).toMatchObject({ id: item.id, kind: 'note', note: 'new\n' })
+  expect(readVault(sandbox).items[0]).toMatchObject({
+    name: 'p/T',
+    folderId,
+    fields: [{ name: 'bwenv', value: 'Managed', type: 0 }],
+  })
 })

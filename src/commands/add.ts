@@ -3,6 +3,7 @@ import { openVault } from '../bitwarden'
 import type { Context } from '../context'
 import { BwenvError } from '../errors'
 import {
+  assertWholeFileRules,
   fileFromCli,
   folderName,
   loadManifest,
@@ -19,6 +20,11 @@ import {
   targetOf,
   writeLocal,
 } from '../variable'
+import {
+  mismatchMessage,
+  obtainWholeFileValue,
+  writeWholeFile,
+} from '../whole-file'
 
 function newSpec(
   args: ParsedArgs,
@@ -37,7 +43,17 @@ function newSpec(
     file: fileFromCli(loaded, file, ctx.cwd, ctx.home).label,
   }
   if (how !== undefined) spec.how = how
-  if (env !== undefined) spec.perEnvironment = true
+  if (args.flags.wholeFile === true) {
+    if (env !== undefined) {
+      throw new BwenvError(
+        '--whole-file and --env do not go together: a whole-file variable has one version.',
+        2,
+      )
+    }
+    spec.wholeFile = true
+  } else if (env !== undefined) {
+    spec.perEnvironment = true
+  }
   return spec
 }
 
@@ -65,6 +81,19 @@ function declaredSpec(
       2,
     )
   }
+  const wholeFile = args.flags.wholeFile === true
+  if (wholeFile && declared.wholeFile !== true) {
+    throw new BwenvError(
+      `${name} is a KEY=value variable in bwenv.json; drop --whole-file.`,
+      2,
+    )
+  }
+  if (!wholeFile && declared.wholeFile === true) {
+    throw new BwenvError(
+      `${name} holds a whole file in bwenv.json; add --whole-file.`,
+      2,
+    )
+  }
   return declared
 }
 
@@ -76,9 +105,23 @@ export async function runAdd(ctx: Context, args: ParsedArgs): Promise<number> {
     declared === undefined
       ? newSpec(args, name, loaded, ctx)
       : declaredSpec(args, name, declared, loaded, ctx)
+  assertWholeFileRules(
+    {
+      ...loaded,
+      manifest: {
+        ...loaded.manifest,
+        variables: { ...loaded.manifest.variables, [name]: spec },
+      },
+    },
+    ctx.home,
+  )
   const target = targetOf(loaded, name, spec, args.flags.env, ctx.home)
   assertFromFileMatches(target, args.flags.fromFile, ctx.statePath)
   const project = loaded.manifest.project
+  const wholeFile = spec.wholeFile === true
+  const wholeText = wholeFile
+    ? await obtainWholeFileValue(ctx, target, 'add', args.flags.fromFile)
+    : null
 
   const vault = await openVault({
     env: ctx.env,
@@ -88,24 +131,31 @@ export async function runAdd(ctx: Context, args: ParsedArgs): Promise<number> {
   })
   const existingFolder = await vault.folderId(project, false)
   const items = existingFolder === null ? [] : await vault.items(existingFolder)
-  if (vault.findItem(items, target.item) !== null) {
+  const existing = vault.findItem(items, target.item)
+  if (existing !== null) {
+    if (wholeFile && existing.kind !== 'note') {
+      throw new BwenvError(mismatchMessage(name, existing))
+    }
     throw new BwenvError(
       `${name} is already in Bitwarden. Use: bwenv update ${name}${envSuffix(target)}`,
     )
   }
 
-  const value = await obtainValue(ctx, name, args.flags.fromFile, target.path)
+  const value =
+    wholeText ??
+    (await obtainValue(ctx, name, args.flags.fromFile, target.path))
   const folderId = existingFolder ?? (await vault.folderId(project, true)) ?? ''
   const managed = `Managed by bwenv · project ${project} · file ${spec.file}`
-  await vault.createItem(
-    folderId,
-    target.item,
-    name,
-    value,
-    spec.how === undefined ? managed : `${spec.how}\n\n${managed}`,
-  )
-
-  const vaultOnly = writeLocal(target, value, ctx.statePath)
+  const description =
+    spec.how === undefined ? managed : `${spec.how}\n\n${managed}`
+  let vaultOnly: string | null = null
+  if (wholeFile) {
+    await vault.createNote(folderId, target.item, value, description)
+    writeWholeFile(target, value, ctx.statePath)
+  } else {
+    await vault.createItem(folderId, target.item, name, value, description)
+    vaultOnly = writeLocal(target, value, ctx.statePath)
+  }
   if (declared === undefined) {
     loaded.manifest.variables[name] = spec
     saveManifest(loaded)

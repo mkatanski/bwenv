@@ -100,6 +100,34 @@ export function seedItems(
   writeVault(sandbox, vault)
 }
 
+export function seedNotes(
+  sandbox: Sandbox,
+  project: string,
+  notes: Record<string, string>,
+): void {
+  const vault = readVault(sandbox)
+  const folderName = `bwenv/${project}`
+  let folder = vault.folders.find((f) => f.name === folderName)
+  if (!folder) {
+    folder = { id: crypto.randomUUID(), name: folderName }
+    vault.folders.push(folder)
+  }
+  for (const [name, text] of Object.entries(notes)) {
+    vault.items.push({
+      id: crypto.randomUUID(),
+      folderId: folder.id,
+      type: 2,
+      name,
+      notes: text,
+      fields: [{ name: 'bwenv', value: 'Managed by bwenv', type: 0 }],
+      login: null,
+      secureNote: { type: 0 },
+      passwordHistory: null,
+    })
+  }
+  writeVault(sandbox, vault)
+}
+
 export function sandboxEnv(
   sandbox: Sandbox,
   extra: Record<string, string> = {},

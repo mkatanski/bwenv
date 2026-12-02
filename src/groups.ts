@@ -38,3 +38,10 @@ export function groupByFile(
   }
   return selected
 }
+
+export function wholeFileOf(group: FileGroup): [string, VariableSpec] | null {
+  const [only, ...rest] = group.variables
+  return only !== undefined && rest.length === 0 && only[1].wholeFile === true
+    ? only
+    : null
+}

@@ -4,8 +4,9 @@ import type { Context } from '../context'
 import { parseEnv } from '../dotenv'
 import { BwenvError } from '../errors'
 import { readText } from '../files'
-import { groupByFile, type FileGroup } from '../groups'
+import { groupByFile, wholeFileOf, type FileGroup } from '../groups'
 import {
+  assertWholeFileRules,
   defaultEnvironment,
   itemName,
   loadManifest,
@@ -69,6 +70,35 @@ function describeGroup(
   return lines
 }
 
+function wholeFileVaultColumn(
+  local: string | null,
+  item: VaultItem | null,
+): string {
+  if (item === null) return 'not in vault'
+  if (item.kind !== 'note') return 'not a Secure Note in vault'
+  if (local === null) return 'in vault'
+  return item.note === local ? 'same' : 'differs'
+}
+
+function describeWholeFileGroup(
+  group: FileGroup,
+  [name, spec]: [string, VariableSpec],
+  lookup: Lookup | null,
+): string[] {
+  const text = readText(group.path)
+  const local = text === '' ? null : text
+  let row =
+    local !== null
+      ? 'set'
+      : spec.how === undefined
+        ? 'missing'
+        : `missing — ${spec.how}`
+  if (lookup !== null) {
+    row += ` · ${wholeFileVaultColumn(local, lookup(name, spec, group.path))}`
+  }
+  return [`${group.file}  (whole file)`, `  ${name}  ${row}`]
+}
+
 async function vaultLookup(
   ctx: Context,
   args: ParsedArgs,
@@ -103,14 +133,20 @@ export async function runList(ctx: Context, args: ParsedArgs): Promise<number> {
     )
   }
   const loaded = loadManifest(ctx.cwd)
+  assertWholeFileRules(loaded, ctx.home)
   const state = loadState(ctx.statePath)
   const groups = groupByFile(loaded, ctx, args.flags.file)
   const lookup = args.flags.vault
     ? await vaultLookup(ctx, args, loaded, state, groups)
     : null
-  const blocks = groups.map((group) =>
-    describeGroup(group, state, lookup).join('\n'),
-  )
+  const blocks = groups.map((group) => {
+    const wholeFile = wholeFileOf(group)
+    const lines =
+      wholeFile === null
+        ? describeGroup(group, state, lookup)
+        : describeWholeFileGroup(group, wholeFile, lookup)
+    return lines.join('\n')
+  })
   ctx.stdout.write(`${blocks.join('\n\n')}\n`)
   return 0
 }

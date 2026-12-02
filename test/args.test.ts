@@ -50,3 +50,15 @@ test('unknown flags, unknown commands and flags another command owns are usage e
     expect(error.message.endsWith(USAGE)).toBe(true)
   }
 })
+
+test('add accepts --whole-file', () => {
+  expect(parseArgs(['add', 'T', '--whole-file']).flags.wholeFile).toBe(true)
+})
+
+test('--whole-file is wrong usage for sync', () => {
+  expect(usageError(['sync', '--whole-file']).exitCode).toBe(2)
+})
+
+test('update accepts --force', () => {
+  expect(parseArgs(['update', 'T', '--force']).flags.force).toBe(true)
+})

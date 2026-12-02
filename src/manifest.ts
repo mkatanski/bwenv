@@ -11,6 +11,7 @@ export interface VariableSpec {
   file: string
   how?: string
   perEnvironment?: boolean
+  wholeFile?: boolean
 }
 
 export interface Manifest {
@@ -26,7 +27,7 @@ export interface LoadedManifest {
 }
 
 const TOP_LEVEL_KEYS = new Set(['project', 'defaultEnvironment', 'variables'])
-const VARIABLE_KEYS = new Set(['file', 'how', 'perEnvironment'])
+const VARIABLE_KEYS = new Set(['file', 'how', 'perEnvironment', 'wholeFile'])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -80,7 +81,7 @@ function parseVariable(path: string, name: string, raw: unknown): VariableSpec {
   if (!isRecord(raw)) throw invalid(path, field, 'must be an object.')
   rejectUnknownKeys(path, raw, VARIABLE_KEYS, `${field}.`)
 
-  const { file, how, perEnvironment } = raw
+  const { file, how, perEnvironment, wholeFile } = raw
   if (typeof file !== 'string' || file === '' || hasControl(file)) {
     throw invalid(
       path,
@@ -104,6 +105,12 @@ function parseVariable(path: string, name: string, raw: unknown): VariableSpec {
       throw invalid(path, `${field}.perEnvironment`, 'must be true or false.')
     }
     spec.perEnvironment = perEnvironment
+  }
+  if (wholeFile !== undefined) {
+    if (typeof wholeFile !== 'boolean') {
+      throw invalid(path, `${field}.wholeFile`, 'must be true or false.')
+    }
+    spec.wholeFile = wholeFile
   }
   return spec
 }
@@ -173,6 +180,34 @@ export function loadManifest(startDir: string): LoadedManifest {
     path,
     dir: dirname(path),
     manifest: parseManifest(readFileSync(path, 'utf8'), path),
+  }
+}
+
+export function assertWholeFileRules(
+  loaded: LoadedManifest,
+  home: string,
+): void {
+  const variables = Object.entries(loaded.manifest.variables)
+  for (const [name, spec] of variables) {
+    if (spec.wholeFile !== true) continue
+    if (spec.perEnvironment === true) {
+      throw new BwenvError(
+        `${name} holds a whole file, so it cannot be perEnvironment. Remove one of the two from ${loaded.path}.`,
+        2,
+      )
+    }
+    const path = resolveFile(loaded, spec.file, home)
+    const other = variables.find(
+      ([otherName, otherSpec]) =>
+        otherName !== name &&
+        resolveFile(loaded, otherSpec.file, home) === path,
+    )
+    if (other !== undefined) {
+      throw new BwenvError(
+        `${name} holds ${spec.file} whole, but ${other[0]} uses it too. A whole-file variable needs a file of its own.`,
+        2,
+      )
+    }
   }
 }
 

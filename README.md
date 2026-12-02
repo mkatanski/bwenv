@@ -53,6 +53,28 @@ once.
 `~/.gitignore_global` does not count, because another clone would not have it. bwenv refuses to
 write a file git would commit.
 
+## Whole files
+
+A variable can hold a whole text file instead of one `KEY=value` line, for a file that has to come
+back exactly as it was, such as a list with one entry per line:
+
+```bash
+bwenv add TERMS --whole-file --file ~/.config/my-app/terms --from-file
+```
+
+- `bwenv.json` records it as `"wholeFile": true`. It must be the only variable in its file, and it
+  cannot be `perEnvironment`.
+- The vault keeps it in a **Secure Note** named like any item, `<project>/<NAME>`, so it is readable
+  and editable in the Bitwarden apps. A custom field `bwenv` holds the hint.
+- bwenv writes the file byte for byte. It refuses an empty file, a file that is not UTF-8 text, and
+  anything over 7000 bytes.
+- The value comes from `--from-file` or from stdin (`bwenv add TERMS --whole-file --file … < terms`),
+  never from a prompt.
+- A note keeps no earlier versions. So `update` stops when the note changed in Bitwarden since bwenv
+  last wrote the file on this machine, or when it never synced the file here: run `bwenv sync` first,
+  or `bwenv update NAME --force` to overwrite the note.
+- `rm` sends the note to the trash and deletes the file.
+
 ## Commands
 
 No command ever prints a value. A value is typed into a hidden prompt or piped on stdin
@@ -61,8 +83,8 @@ No command ever prints a value. A value is typed into a hidden prompt or piped o
 | Command | What it does |
 |---|---|
 | `bwenv sync [--env e] [--file f] [--force]` | Writes the vault's values into the files. A value changed by hand is a **conflict** and is left alone: keep yours with `bwenv update NAME --from-file`, or take the vault's with `--force`. A value missing from the vault is reported, never deleted locally. |
-| `bwenv add NAME [--file f] [--env e] [--from-file] [--how text]` | Creates the vault item and writes the file. A new name needs `--file` and is added to `bwenv.json`. `--from-file` sends the value already in the file. |
-| `bwenv update NAME [--env e] [--from-file]` | Replaces the value. The old one stays in the item's password history. |
+| `bwenv add NAME [--file f] [--env e] [--from-file] [--how text] [--whole-file]` | Creates the vault item and writes the file. A new name needs `--file` and is added to `bwenv.json`. `--from-file` sends the value already in the file. `--whole-file`: see [Whole files](#whole-files). |
+| `bwenv update NAME [--env e] [--from-file] [--force]` | Replaces the value. The old one stays in the item's password history. `--force` applies to whole files only. |
 | `bwenv rm NAME [--env e] [--yes]` | Deletes the item, or with `--env` that environment's item only, to the Bitwarden trash (30 days). Without `--env` it also removes the line and the `bwenv.json` entry. |
 | `bwenv list [--file f] [--vault]` | Declared variables per file, `set` or `missing`. Works with the vault locked. `--vault` adds `same`, `differs` or `not in vault`. |
 | `bwenv is-secret PATH` | Exit 0 if the path holds secrets, 1 if not. |
@@ -133,6 +155,12 @@ bwenv update SMOKE_TOKEN                # second-value
 bw get item bwenv-smoke/SMOKE_TOKEN | jq '[.passwordHistory[]?.password]'   # contains first-value once
 printf 'SMOKE_TOKEN=handedit\n' > .env && bwenv sync    # conflict, exit 1
 bwenv sync --force && bwenv list --vault                # same
+printf '# terms\n/\\bx\\b/i\nlast\n' > terms.txt && printf 'terms.txt\nmax.txt\nbig.txt\n' >> .gitignore
+bwenv add SMOKE_TERMS --whole-file --file terms.txt --from-file   # the note reads as plain text in the Bitwarden app
+rm terms.txt && bwenv sync && printf '# terms\n/\\bx\\b/i\nlast\n' | cmp - terms.txt   # back byte for byte
+head -c 7000 /dev/zero | tr '\0' a > max.txt && bwenv add SMOKE_MAX --whole-file --file max.txt --from-file   # accepted: the limit fits
+head -c 7001 /dev/zero | tr '\0' a > big.txt && bwenv add SMOKE_BIG --whole-file --file big.txt --from-file   # refused, exit 2, before bw runs
+bwenv rm SMOKE_TERMS && bwenv rm SMOKE_MAX
 bwenv rm SMOKE_TOKEN                    # confirm; the item goes to the trash
 bw delete folder "$(bw list folders --search bwenv/bwenv-smoke | jq -r '.[0].id')"; cd / && rm -rf /tmp/bwenv-smoke
 ```
