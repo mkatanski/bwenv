@@ -1,0 +1,50 @@
+name: Bug report
+description: Something bwenv does wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste a secret value here**, not even an expired one. Names of variables are fine.
+        A security problem goes to the [private advisory form](https://github.com/mkatanski/bwenv/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: bwenv commit
+      description: Output of `git -C <your bwenv checkout> rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, `bun --version` and `bw --version`.
+      placeholder: macOS 15.2, Bun 1.4.4, bw 2026.11.0
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The command you ran and its output, with any value redacted.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+    validations:
+      required: true
+  - type: textarea
+    id: manifest
+    attributes:
+      label: bwenv.json
+      description: The relevant part of your manifest, if it matters.
+      render: json
